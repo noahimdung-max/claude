@@ -146,6 +146,17 @@ class RoiSafety(unittest.TestCase):
         self.assertIsNone(m.cfg["gold_roi"])
         self.assertEqual(m.cfg["subtitle_roi"], [100, 100, 100, 20])
 
+    def test_sanitize_clips_roi_hanging_past_window(self):
+        """실제 설정(2560x1440, 최대화 창 아래 1392): 자막 찾는 영역이 작업표시줄 쪽으로 걸쳐 있었다고
+        백그라운드 모드(화면 = 마크 창 안쪽)에서 지워졌음 -> 잘라서 계속 씀"""
+        sc = fakes.Scene()
+        W, H = fakes.W, fakes.H
+        m = fakes.make_macro(sc, bite_mode="subtitle", subtitle_roi=[W - 600, H - 150, 600, 200])
+        m.sub_tmpl = np.zeros((6, 30), np.uint8)
+        m.sanitize_rois()
+        self.assertEqual(m.cfg["subtitle_roi"], [W - 600, H - 150, 600, 150])
+        self.assertTrue(m.running)
+
 
 class Inventory(unittest.TestCase):
     @staticmethod

@@ -32,6 +32,7 @@ from common import (BOBBER_PACK_VERSIONS, BOBBER_STYLES, ANVIL_PATH, SUBTITLE_PA
                     subtitle_search_roi, view_roi, load_history, read_number, hotbar_points, snap_slot,
                     detect_gui_scale, DATA_DIR)
 import analysis
+import updater
 from fishing_macro import MEMLOG, Macro, notify, save_error
 import winapi
 from winapi import IS_WIN
@@ -45,6 +46,7 @@ def app_version():
     m = re.search(r"-v([\w.]+)\.exe$", sys.executable) if getattr(sys, "frozen", False) else None
     return m.group(1) if m else "dev"
 
+TITLE = "마크 낚시 매크로"                  # 바꾸면 업데이트 때 '새 창이 떴나' 확인도 같이 바뀜 (updater.count_windows)
 SIZES = {"small": (900, 660), "mid": (1060, 780), "large": (1280, 900)}
 LAYOUT = 2                                # 화면 배치 버전: 바뀌면 예전에 기억한 창 크기는 안 씀 (세로로 긴 창 -> 가로 창)
 MINI_SIZE = (400, 230)
@@ -199,6 +201,18 @@ class Bridge:
     def check_now(self):
         self._app.check_now()
 
+    def update_info(self):
+        return self._app.update_view(full=True)
+
+    def update_check(self):
+        self._app.upd_wake.set()
+
+    def set_auto_update(self, on):
+        self._app.set_auto_update(bool(on))
+
+    def install_version(self, version):
+        threading.Thread(target=self._app.guard(self._app.install_version), args=(str(version),), daemon=True).start()
+
     def quit(self):
         self._app.close()
 
@@ -223,6 +237,9 @@ class WebApp:
         self._img_t = 0.0
         self._closing = False
         self._early_logs = []
+        self.upd = {"state": "idle", "text": "", "pct": None, "releases": []}
+        self.upd_wake = threading.Event()                 # '지금 확인' 이나 자동 업데이트를 켜면 바로 확인
+        self.upd_busy = threading.Lock()                  # 받기·바꾸기는 한 번에 하나
         self.cfg.setdefault("win_preset", "mid")
         self.cfg.setdefault("topmost", True)
         self.cfg.setdefault("remember_window", True)
@@ -1044,9 +1061,156 @@ class WebApp:
         for ev, _ in list(self.waits.values()):
             ev.set()
 
+    # ---------- 업데이트 · 다운그레이드 (updater.py) ----------
+    def update_view(self, full=False):
+        cur = updater.vkey(app_version())
+        v = {"current": app_version(), "auto": bool(self.cfg.get("auto_update", True)), "dev": updater.current_exe() is None,
+             "state": self.upd["state"], "text": self.upd["text"], "pct": self.upd["pct"], "page": updater.PAGE}
+        if full:                                          # 버전 목록(설명 포함)은 목록이 바뀔 때만 보냄
+            v["releases"] = [{"version": r["version"], "date": r["date"], "notes": r["notes"], "hasUpdater": r["has_updater"],
+                              "cmp": (updater.vkey(r["version"]) > cur) - (updater.vkey(r["version"]) < cur)}
+                             for r in self.upd["releases"]]
+        return v
+
+    def set_upd(self, state, text, pct=None, full=False):
+        self.upd.update(state=state, text=text, pct=pct)
+        self.push("update", self.update_view(full))
+
+    def set_auto_update(self, on):
+        self.cfg["auto_update"] = on
+        save_config(self.cfg)
+        self.log("자동 업데이트 " + ("켬" if on else "끔 (설정에서 버전을 골라 바꿀 수 있어)"), "good" if on else "warn")
+        self.push("update", self.update_view())
+        if on:
+            self.upd_wake.set()
+
+    def update_loop(self):
+        """켤 때 한 번, 그 뒤 30분마다 (또는 '지금 확인') 새 버전 확인. 자동이면 받아서 낚시 안 할 때 바꿈."""
+        if updater.current_exe() is None:
+            self.set_upd("dev", "소스로 실행 중이라 업데이트는 안 해 (exe 에서만)")
+            return
+        self.finish_cleanup()
+        self.upd_wake.wait(3)                             # 화면이 먼저 뜨게
+        while not self._closing:
+            self.upd_wake.clear()
+            try:
+                self.check_update()
+            except Exception:
+                save_error(traceback.format_exc())
+                self.set_upd("error", "업데이트 확인 중 오류 (error.txt)")
+            self.upd_wake.wait(updater.CHECK_EVERY)
+
+    def check_update(self):
+        self.set_upd("checking", "새 버전 확인 중…")
+        try:
+            rels = updater.fetch_releases()
+        except updater.UpdateError as e:
+            self.set_upd("error", str(e))
+            return
+        self.upd["releases"] = rels
+        new = updater.newer_than(rels, app_version())
+        if not new:
+            self.set_upd("latest", f"최신 버전이야 (v{app_version()})", full=True)
+            return
+        if not self.cfg.get("auto_update", True):
+            self.set_upd("available", f"새 버전 v{new['version']} 이 있어 (자동 업데이트 꺼짐)", full=True)
+            return
+        self.push("update", self.update_view(full=True))
+        self.install(new)
+
+    def install_version(self, version):
+        """설정에서 고른 버전으로 바꾸기 (올리기·내리기)."""
+        rel = next((r for r in self.upd["releases"] if r["version"] == version), None)
+        if rel is None:
+            self.alert("업데이트", "그 버전을 목록에서 못 찾았어. '지금 확인'을 눌러 다시 받아줘", "warn")
+            return
+        if self.macro and self.macro.running:
+            self.alert("업데이트", "낚시를 멈추고 다시 눌러줘 (낚시 중엔 바꾸지 않아)", "warn")
+            return
+        down = updater.vkey(version) < updater.vkey(app_version())
+        if down:
+            msg = (f"v{app_version()} -> v{version} 로 내릴게.\n\n"
+                   "자동 업데이트는 꺼져 (안 끄면 다시 새 버전으로 올라감). 설정과 기록은 그대로야.")
+            if not rel["has_updater"]:
+                msg += ("\n\n주의: v{0} 은 앱 안 업데이트가 없는 예전 버전이야. 다시 올리려면 릴리즈 페이지에서 직접 받아야 하고, "
+                        "지금 쓰는 exe 파일은 폴더에 남아 (지워도 돼).").format(version)
+            if not self.confirm("예전 버전으로", msg, "내리기", "취소"):
+                return
+            self.cfg["auto_update"] = False
+            save_config(self.cfg)
+        self.install(rel)
+
+    def install(self, rel):
+        if not self.upd_busy.acquire(blocking=False):
+            self.log("이미 다른 버전을 받는 중이야", "warn")
+            return
+        try:
+            ver = rel["version"]
+            last = [0.0]
+
+            def prog(got, total):
+                now = time.monotonic()
+                if now - last[0] > 0.25 or got == total:
+                    last[0] = now
+                    pct = round(got * 100 / max(total, 1))
+                    self.set_upd("downloading", f"v{ver} 받는 중… {pct}%", pct)
+
+            self.set_upd("downloading", f"v{ver} 받는 중…", 0)
+            exe = updater.current_exe()
+            try:
+                path = updater.download(rel, exe.parent, prog, stop=self.quit_req)
+            except updater.UpdateError as e:
+                self.set_upd("error", f"v{ver}: {e}")
+                return
+            noted = False
+            while self.macro and self.macro.running and not self._closing:     # 낚시 중엔 안 끊음
+                if not noted:
+                    noted = True
+                    self.set_upd("ready", f"v{ver} 받아 둠 · 낚시를 멈추면 바꿔")
+                    self.log(f"새 버전 v{ver} 받아 둠: 낚시를 멈추면 새 버전으로 다시 켜져", "good")
+                time.sleep(1)
+            if not self._closing:
+                self.apply_update(path, rel)
+        finally:
+            self.upd_busy.release()
+
+    def apply_update(self, path, rel):
+        """새 exe 를 켜고, 그 창이 뜨면 이 앱을 닫음 (뜨기 전에 닫으면 몇 초 동안 아무 창도 없어서 멈춘 줄 앎)."""
+        ver, old = rel["version"], updater.current_exe()
+        self.set_upd("restart", f"v{ver} 여는 중…")
+        self.log(f"v{ver} 로 다시 켜는 중…", "warn")
+        if rel["has_updater"] and path != old:
+            self.cfg["update_cleanup"] = str(old)         # 새 exe 가 켜지면 지움 (예전 버전은 이걸 몰라서 안 넣음)
+        save_config(self.cfg)
+        before = updater.count_windows(TITLE)
+        try:
+            proc = updater.launch(path)
+        except OSError as e:
+            proc = None
+            self.log(f"새 exe 를 못 켰어 ({e})", "bad")
+        if proc is not None and updater.wait_new_window(TITLE, before, proc=proc):
+            self.quit_req.set()
+            return
+        self.cfg["update_cleanup"] = None
+        save_config(self.cfg)
+        self.set_upd("error", f"v{ver} 창이 안 떠서 지금 버전을 계속 써 (백신이 막았는지 확인)")
+
+    def finish_cleanup(self):
+        """업데이트로 켜진 거면 옛 exe 를 지움 (옛 앱이 다 꺼질 때까지 잠겨 있어서 잠깐 다시 해봄)."""
+        p = self.cfg.get("update_cleanup")
+        if not p or Path(p) == updater.current_exe() or not Path(p).name.startswith("MinecraftFishingMacro-v"):
+            return
+
+        def done(ok):
+            self.cfg["update_cleanup"] = None
+            save_config(self.cfg)
+            self.log(f"업데이트 완료: v{app_version()}" + ("" if ok else f" (예전 파일 {Path(p).name} 은 못 지웠어. 직접 지워도 돼)"), "good")
+        updater.remove_later(p, on_done=done)
+
     # ---------- 실행 ----------
     def on_start(self):
         threading.Thread(target=self.worker, daemon=True).start()
+        threading.Thread(target=self.guard(self.update_loop), daemon=True).start()
         hotkey("f8", self.toggle)
         hotkey("f12", self.quit_req.set)                  # 완전 종료
         hotkey("f7", self.f7.set)
@@ -1056,7 +1220,7 @@ class WebApp:
     def run(self):
         w, h, x, y = self.first_geometry()
         self.window = webview.create_window(
-            "마크 낚시 매크로", str(HERE / "webui" / "index.html"), js_api=Bridge(self),
+            TITLE, str(HERE / "webui" / "index.html"), js_api=Bridge(self),
             width=w, height=h, x=x, y=y, min_size=(340, 200), on_top=bool(self.cfg.get("topmost", True)),
             background_color="#EAF4F9", text_select=True)
         self.window.events.closing += self.on_closing

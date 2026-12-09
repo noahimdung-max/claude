@@ -3,6 +3,7 @@ import json
 import os
 import re
 import sys
+import threading
 from pathlib import Path
 
 import cv2
@@ -67,6 +68,8 @@ DEFAULTS = {
     "discord_webhook": "",       # 디스코드 웹훅 주소 (멈출 때 알림)
     "notify_each_catch": False,  # 낚을 때마다 디스코드 알림
     "total_caught": 0,           # 지금까지 낚은 총 수 (계속 누적)
+    "auto_update": True,         # 새 버전이 나오면 알아서 받아서 바꿈 (낚시 안 할 때). 예전 버전으로 내리면 꺼짐
+    "update_cleanup": None,      # 업데이트 뒤 지울 옛 exe 경로 (새 exe 가 켜지고 나서 지움)
     "tolerance": 30,             # 색 허용 오차(채널별)
     "bar_tolerance": 45,         # 괄호는 픽셀마다 밝기 차이가 커서 넉넉히
     "min_pixels": 6,             # 검출로 인정할 최소 픽셀 수
@@ -92,8 +95,15 @@ def load_config():
     return cfg
 
 
+_SAVE_LOCK = threading.Lock()
+
+
 def save_config(cfg):
-    CONFIG_PATH.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+    # 임시 파일에 다 쓴 뒤 바꿔치기: 매크로(낚을 때마다)와 화면이 같이 저장하거나 쓰는 도중 꺼져도 config.json 이 깨지지 않게
+    with _SAVE_LOCK:
+        tmp = CONFIG_PATH.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, CONFIG_PATH)
 
 
 class Screen:
@@ -919,6 +929,18 @@ def roi_in_bounds(roi, W, H, slack=2):
     except (TypeError, ValueError):
         return False
     return w > 0 and h > 0 and x >= -slack and y >= -slack and x + w <= W + slack and y + h <= H + slack
+
+
+def clip_roi(roi, W, H, min_side=4):
+    """영역을 화면(W x H) 안으로 잘라냄. 겹치는 부분이 거의 없으면(또는 숫자가 아니면) None."""
+    try:
+        x, y, w, h = (int(round(float(v))) for v in roi)
+    except (TypeError, ValueError):
+        return None
+    x0, y0, x1, y1 = max(0, x), max(0, y), min(W, x + w), min(H, y + h)
+    if x1 - x0 < min_side or y1 - y0 < min_side:
+        return None
+    return [x0, y0, x1 - x0, y1 - y0]
 
 
 def remap_point(pt, old, new, r=1.0, anchor=None):

@@ -63,6 +63,10 @@ class BiteJudgement(unittest.TestCase):
         self.sc.wobble = self._twitch(14, hold=3.0)
         self.assertTrue(run_bite(self.sc, "none", "vanilla")[0])
 
+    def test_splash_alone_is_not_a_bite(self):
+        """실제 로그(12/9): 물보라만으로 입질 판정한 13번 중 12번이 헛챔질 (찌는 안 잠기고 물살만 튐)"""
+        self.assertFalse(run_bite(self.sc, "splash", "vanilla", bite_timeout_sec=4.0)[0])
+
     def test_short_particle_occlusion_is_not_a_bite(self):
         self.assertFalse(run_bite(self.sc, "particle", "vanilla", bite_timeout_sec=4.0)[0])
 

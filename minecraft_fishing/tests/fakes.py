@@ -71,6 +71,7 @@ class Scene:
         self.wob = 0.0                                       # 위아래 출렁임(px)
         self.vanish = False                                  # 입질: 찌가 물에 잠겨 안 보임
         self.occ = False                                     # 파티클이 찌를 가림
+        self.splash = False                                  # 찌 옆에 흰 물보라 (물고기가 다가옴)
         self.dim = 1.0                                       # 화면 밝기
         self.sub = None                                      # (그림, x, y) 자막
 
@@ -91,6 +92,9 @@ class Scene:
             cv2.rectangle(img, (cx0, y + 3 * k), (cx0 + k - 1, y + 6 * k), (0, 0, 0), -1)
             if self.occ:                                     # 옅은 청색 파티클 (흰색 아님)
                 cv2.rectangle(img, (x - 2, y - 2), (x + 5 * k + 2, y + 3 * k + 2), (255, 170, 110), -1)
+            if self.splash:                                  # 찌 옆 흰 물살 (찌는 그대로 보임)
+                cv2.rectangle(img, (x - 4 * k, y + k), (x - k, y + 3 * k), (250, 250, 250), -1)
+                cv2.rectangle(img, (x + 4 * k, y + k), (x + 7 * k, y + 3 * k), (250, 250, 250), -1)
         if self.sub is not None:
             a, sx, sy = self.sub
             img[sy:sy + a.shape[0], sx:sx + a.shape[1]][a > 0] = 255
@@ -142,10 +146,10 @@ def make_macro(scene, **over):
 
 
 def run_bite(scene, event, style=None, **over):
-    """찌를 띄우고 wait_bite_bobber 를 돌림. event: bite(잠김) / none(출렁임만) / particle(0.06초 가림).
+    """찌를 띄우고 wait_bite_bobber 를 돌림. event: bite(잠김) / none(출렁임만) / particle(0.06초 가림) / splash(찌 옆 물보라 0.6초).
     반환: (입질로 판정했나, 걸린 시간)"""
     scene.on = False
-    scene.vanish = scene.occ = False
+    scene.vanish = scene.occ = scene.splash = False
     scene.wob = 0.0
     m = make_macro(scene, bobber_style=style or "auto", **over)
     m.snapshot_pre_masks()
@@ -164,6 +168,8 @@ def run_bite(scene, event, style=None, **over):
                 scene.vanish = True
             if event == "particle":
                 scene.occ = 2.6 < t < 2.66
+            if event == "splash":
+                scene.splash = 2.6 < t < 3.2
             time.sleep(0.004)
 
     threading.Thread(target=driver, daemon=True).start()

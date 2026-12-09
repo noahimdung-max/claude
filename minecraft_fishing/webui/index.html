@@ -89,8 +89,44 @@
 
   <!-- ================= 홈 ================= -->
   <main data-page="home" style="display:flex;flex-direction:column;gap:14px">
-    <section class="banner" aria-label="낚시 풍경">
-      <svg class="scene st-idle" id="scene" viewBox="0 28 760 164" preserveAspectRatio="xMinYMid slice" role="img" aria-label="낚시꾼 캐릭터: 쉬는 중">
+    <div class="home-top">
+    <div class="home-left">
+    <div class="headline">
+      <div>
+        <h2 class="hello">오늘의 낚시 <small id="today"></small></h2>
+        <p class="desc">물을 바라보고 게임 안에서 F8 을 누르거나 아래 버튼을 누르세요.</p>
+      </div>
+      <div class="tools">
+        <button class="upd-chip" type="button" id="updChip" hidden></button>
+        <button class="btn" type="button" id="topBtn" aria-pressed="true" title="다른 창보다 항상 위에 둠">
+          <svg width="16" height="16" aria-hidden="true"><use href="#i-pin"/></svg><span>항상 위</span></button>
+        <button class="btn" type="button" id="miniBtn" title="게임 옆에 띄우는 작은 창">
+          <svg width="16" height="16" aria-hidden="true"><use href="#i-mini"/></svg><span>미니</span></button>
+        <div class="seg" role="group" aria-label="창 크기">
+          <button type="button" data-size="small" aria-pressed="false">작게</button>
+          <button type="button" data-size="mid" aria-pressed="true">보통</button>
+          <button type="button" data-size="large" aria-pressed="false">크게</button>
+        </div>
+      </div>
+    </div>
+
+    <section aria-label="시작과 정지" style="display:flex;flex-direction:column;gap:10px">
+      <button type="button" class="run" id="runBtn"><svg width="22" height="22" aria-hidden="true"><use href="#i-play" id="runIcon"/></svg><span id="runLabel">낚시 시작</span><span class="kbd">F8</span></button>
+      <div class="steprow">
+        <span class="nowstate" id="macroState" aria-live="polite">정지됨</span>
+      <ol class="steps" aria-label="진행 단계" id="steps">
+        <li class="step" data-k="cast"><span class="pip"></span>던지기</li>
+        <li class="step" data-k="wait"><span class="pip"></span>기다리기</li>
+        <li class="step" data-k="bite"><span class="pip"></span>입질</li>
+        <li class="step" data-k="reel"><span class="pip"></span>끌어올리기</li>
+        <li class="step" data-k="caught"><span class="pip"></span>낚음</li>
+      </ol>
+      </div>
+    </section>
+    </div>
+
+    <figure class="banner polaroid" aria-label="낚시 풍경">
+      <svg class="scene st-idle" id="scene" viewBox="70 22 300 166" preserveAspectRatio="xMidYMid slice" role="img" aria-label="낚시꾼 캐릭터: 쉬는 중">
         <rect width="1040" height="210" fill="url(#sky)"/>
         <circle cx="640" cy="62" r="46" fill="url(#sunGlow)"/>
         <circle cx="640" cy="62" r="20" fill="#FFD66B"/>
@@ -171,41 +207,9 @@
         <path class="sparkle s3" d="M226 66 l1.6 4 4 1.6-4 1.6-1.6 4-1.6-4-4-1.6 4-1.6z" fill="#FFE07A"/>
         <g class="wave-b"><path d="M0 150 Q32.5 144 65 150 T130 150 T195 150 T260 150 T325 150 T390 150 T455 150 T520 150 T585 150 T650 150 T715 150 T780 150 T845 150 T910 150 T975 150 T1040 150 V210 H0Z" fill="url(#sea2)" opacity=".85"/></g>
       </svg>
-      <div class="tl"><span class="chip" role="status"><span class="live idle" id="liveDot"></span><span class="jua" style="font-size:15px" id="stateLabel">쉬는 중</span></span></div>
-      <div class="tr"><span class="chip"><span style="font-size:13px;color:var(--muted)">이번 낚시</span><span class="jua" style="font-size:18px" id="bannerCount">0마리</span></span></div>
-    </section>
-
-    <div class="headline">
-      <div>
-        <h2 class="hello">오늘도 손맛 좋은 하루 되세요</h2>
-        <p class="desc">물을 바라보고 게임 안에서 F8 을 누르거나 아래 버튼을 누르세요.</p>
-      </div>
-      <div class="tools">
-        <button class="btn" type="button" id="topBtn" aria-pressed="true" title="다른 창보다 항상 위에 둠">
-          <svg width="16" height="16" aria-hidden="true"><use href="#i-pin"/></svg><span>항상 위</span></button>
-        <button class="btn" type="button" id="miniBtn" title="게임 옆에 띄우는 작은 창">
-          <svg width="16" height="16" aria-hidden="true"><use href="#i-mini"/></svg><span>미니</span></button>
-        <div class="seg" role="group" aria-label="창 크기">
-          <button type="button" data-size="small" aria-pressed="false">작게</button>
-          <button type="button" data-size="mid" aria-pressed="true">보통</button>
-          <button type="button" data-size="large" aria-pressed="false">크게</button>
-        </div>
-      </div>
+      <figcaption role="status"><span class="live idle" id="liveDot"></span><span id="stateLabel">쉬는 중</span><span class="cnt">이번 <b id="bannerCount">0마리</b></span></figcaption>
+    </figure>
     </div>
-
-    <section aria-label="시작과 정지" style="display:flex;flex-direction:column;gap:10px">
-      <button type="button" class="run" id="runBtn"><svg width="22" height="22" aria-hidden="true"><use href="#i-play" id="runIcon"/></svg><span id="runLabel">낚시 시작</span><span class="kbd">F8</span></button>
-      <div class="steprow">
-        <span class="nowstate" id="macroState" aria-live="polite">정지됨</span>
-      <ol class="steps" aria-label="진행 단계" id="steps">
-        <li class="step" data-k="cast"><span class="pip"></span>던지기</li>
-        <li class="step" data-k="wait"><span class="pip"></span>기다리기</li>
-        <li class="step" data-k="bite"><span class="pip"></span>입질</li>
-        <li class="step" data-k="reel"><span class="pip"></span>끌어올리기</li>
-        <li class="step" data-k="caught"><span class="pip"></span>낚음</li>
-      </ol>
-      </div>
-    </section>
 
     <section class="stats" aria-label="통계">
       <div class="card stat"><div class="stat-ic" style="background:#E3F2FA;color:#0B5C80"><svg width="20" height="20" aria-hidden="true"><use href="#i-fish"/></svg></div>
@@ -412,6 +416,20 @@
         <label class="sw" style="flex:1"><span class="lab">낚을 때마다 알림</span><input type="checkbox" id="hookEach"></label>
         <button class="btn" type="button" id="hookTest">저장 + 테스트</button>
       </div>
+    </section>
+
+    <section class="card" aria-labelledby="h-upd" id="updCard">
+      <h2 id="h-upd"><span class="ic"><svg width="18" height="18" aria-hidden="true"><use href="#i-pack"/></svg></span>업데이트 · 버전</h2>
+      <div class="row"><span class="lab">지금 버전</span><span class="jua" style="font-size:20px" id="updCur">-</span></div>
+      <p class="desc" id="updText" role="status">-</p>
+      <div class="meter" id="updMeter" role="progressbar" aria-label="새 버전 받는 중" aria-valuemin="0" aria-valuemax="100" hidden><div style="width:0%"></div></div>
+      <label class="sw"><span><span class="lab">자동 업데이트</span><br><span class="desc">새 버전이 나오면 받아 두었다가 낚시를 안 할 때 바꿔요. 켜져 있는 동안 30분마다 확인</span></span><input type="checkbox" id="updAuto"></label>
+      <div><button class="btn" type="button" id="updCheck">지금 확인</button></div>
+      <fieldset><legend>버전 고르기 (올리기 · 내리기)</legend>
+        <div class="inline"><select class="txt sel" id="updSel" aria-label="바꿀 버전"></select><button class="btn primary" type="button" id="updGo">이 버전으로 바꾸기</button></div>
+      </fieldset>
+      <pre class="notes" id="updNotes" aria-label="고른 버전의 바뀐 점"></pre>
+      <p class="desc">예전 버전으로 내리면 자동 업데이트가 꺼져요 (안 그러면 다시 올라가요). 설정·기록은 그대로. v1.10.0 이하는 앱 안 업데이트가 없어서, 다시 올리려면 GitHub 릴리즈 페이지에서 받아야 해요.</p>
     </section>
 
     <section class="card" aria-labelledby="h-win">

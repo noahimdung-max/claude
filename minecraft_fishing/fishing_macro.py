@@ -25,7 +25,7 @@ from common import (Screen, fish_color_name, durability_roi_in_slot, selected_sl
                     gauge_present, load_config, load_subtitle_template, locate_bar, match_bin, save_config, scale_template, text_binary, to_gray,
                     split_view, view_roi, load_history, save_history, history_day, find_inventory,
                     inventory_slots, slot_is_empty, read_tooltip_durability, guess_inventory,
-                    gui_overlay, save_debug_image, read_number, turn_pixels, hotbar_index, view_shift, view_focal_px, ANVIL_PATH, remap_rect, remap_point, roi_in_bounds, pause_on_blur_setting)
+                    gui_overlay, save_debug_image, read_number, turn_pixels, hotbar_index, view_shift, view_focal_px, ANVIL_PATH, remap_rect, remap_point, roi_in_bounds, clip_roi, pause_on_blur_setting)
 
 pydirectinput.PAUSE = 0
 pydirectinput.FAILSAFE = False
@@ -801,14 +801,14 @@ class Macro:
         bl = self.bite_log
         tr = (self.stats.get("trace") or []) if mode != "subtitle" else []
         f = lambda v, fmt=".2f": "-" if v is None else format(v, fmt)
-        self.logger.write("BITE", f"결과={'입질' if ok else '실패'} 모드={mode} 판정=v4(크기 0.3초 유지+픽셀감소 0.12초, 속도규칙 뺌) "
+        self.logger.write("BITE", f"결과={'입질' if ok else '실패'} 모드={mode} 판정=v5(크기 0.3초 유지+픽셀감소 0.12초, 속도규칙·물보라단독 뺌) "
                                   f"사유={bl.get('reason') or '-'} 예전판정도반응={'예' if bl.get('old_same') else '아니오'} "
                                   f"자막최고={f(bl['sub_max'])} 자막탐색=v3(멀티스케일 {'/'.join(str(x) for x in self.SUB_SCALES)}, 배율별최고 "
                                   + ' '.join(f'{k}={v:.2f}' for k, v in sorted(bl['sub_scale_max'].items())) +
                                   f", 근처 {bl['sub_near']}회·넓게 {bl['sub_wide']}회 훑음(그중 모든 배율을 본 횟수 {bl['sub_alt']}), "
                                   f"기준 넘은 것 근처 {bl['sub_hits_near']}·넓게 {bl['sub_hits_wide']}, 처음 잡힌 곳={bl['sub_hit'] or '-'}) "
                                   f"dip진행최고={f(bl['dip_max'])}(1=기준) 하강속도최고={f(bl.get('speed_max'), '.1f')}h/s "
-                                  f"움찔무시={bl.get('twitch', 0)}번 속도규칙만반응={bl.get('fast_only', 0)}프레임 픽셀감소기각={bl.get('drop_rej', 0)}프레임 예전판정만반응={bl.get('old_only', 0)}프레임 "
+                                  f"움찔무시={bl.get('twitch', 0)}번 물보라만무시={bl.get('splash_only', 0)}프레임 속도규칙만반응={bl.get('fast_only', 0)}프레임 픽셀감소기각={bl.get('drop_rej', 0)}프레임 예전판정만반응={bl.get('old_only', 0)}프레임 "
                                   f"마지막값[{bl.get('last', '-')}] "
                                   f"trace(가라앉음,물보라 / 최근 120프레임 6칸마다)={[(round(a, 2), round(b, 2)) for a, b in tr[-120:][::6]]}")
         return ok
@@ -979,7 +979,11 @@ class Macro:
             else:
                 lost_since = None
             self.stats["bobber_view"] = img
-            bite = dip or drop or burst
+            # 물보라만으로는 입질로 안 봄: 실제 로그(12/9, 569번 던짐)에서 물보라만으로 잡은 13번 중 12번이 헛챔질
+            # (물고기가 다가올 때 생기는 물살). 진짜 입질은 곧 찌가 잠겨 픽셀감소로 잡힘. 물보라는 사유·로그용으로만 남김
+            bite = dip or drop
+            if burst and not bite and bl is not None:
+                bl["splash_only"] = bl.get("splash_only", 0) + 1
             hits = hits + 1 if bite else 0
             if hits >= c["bite_confirm_frames"]:
                 self.out(f"입질! (찌 {why})")
@@ -988,7 +992,7 @@ class Macro:
                     bl["old_same"] = bool(old_dip or old_drop or burst)
                 self.bite_img = img
                 return True
-            if not bite:
+            if not (bite or burst):                     # 튄 프레임은 '평소 상태'에 안 넣음 (예전과 같게)
                 hist.append((now, n, y, splash))
             time.sleep(0.01)
         self.out("입질 시간초과 -> 다시 던짐")
@@ -1216,19 +1220,27 @@ class Macro:
         return bool(ref) and self.hwnd is not None and self.game_rect() != list(ref)
 
     def sanitize_rois(self):
-        """화면 밖(음수 좌표 등)으로 잘못 저장된 영역은 지움 -> 안 쓰고 있다고 알려줌 (골드 영역은 못 읽어서 수리 전 골드 확인이 조용히 꺼져 있었음)."""
+        """화면 밖으로 조금 나간 영역은 화면 안으로 자르고, 아예 밖(음수 좌표 등)인 영역은 지움 -> 안 쓰고 있다고 알려줌
+        (골드 영역은 못 읽어서 수리 전 골드 확인이 조용히 꺼져 있었음)."""
         c = self.cfg
         W, H = self.screen.mon["width"], self.screen.mon["height"]
         names = {"gold_roi": "골드 영역", "durability_roi": "내구도 영역", "bar_roi": "미니게임 바", "bar_search_roi": "바 찾는 범위",
                  "subtitle_roi": "입질 자막 영역", "bobber_roi": "찌 영역"}
-        cleared = []
+        cleared, clipped = [], False
         for k, name in names.items():
-            if c.get(k) and not roi_in_bounds(c[k], W, H):
-                self.logger.write("INFO", f"{name} {c[k]} 가 화면({W}x{H}) 밖이라 지움")
-                c[k] = None
+            if not c.get(k) or roi_in_bounds(c[k], W, H):
+                continue
+            # 조금 삐져나간 건 잘라서 씀. 백그라운드 모드의 화면 = 마크 창 안쪽이라, 최대화 창에서 자막 찾는 영역이
+            # 작업표시줄 쪽으로 걸친 것만으로 지워졌음 (실제 설정: subtitle_scale 은 남고 subtitle_roi 만 사라짐)
+            fit = clip_roi(c[k], W, H)
+            self.logger.write("INFO", f"{name} {c[k]} 가 화면({W}x{H}) 밖으로 나가서 " + (f"{fit} 로 자름" if fit else "지움"))
+            c[k] = fit
+            clipped = True
+            if not fit:
                 cleared.append(name)
-        if cleared:
+        if clipped:
             save_config(c)
+        if cleared:
             self.out("[알림] 화면 밖에 있던 영역을 지웠어: " + ", ".join(cleared) + " -> 설정 탭에서 다시 지정해줘")
             need = self.missing_setup()
             if need:                                      # 입질 감지에 꼭 필요한 영역이 지워졌으면 멈춤
@@ -1271,6 +1283,7 @@ class Macro:
         if c.get("bobber_roi"):                           # 게임 속 화면: 가운데 기준, 창 높이에 비례
             new_rois["bobber_roi"] = remap_rect(c["bobber_roi"], ref, cur, cur[3] / ref[3], "mid")
         W, H = self.screen.mon["width"], self.screen.mon["height"]
+        new_rois = {k: clip_roi(v, W, H) or v for k, v in new_rois.items()}    # 조금 삐져나간 건 잘라서 씀 (sanitize_rois 와 같게)
         bad = [k for k, v in new_rois.items() if not roi_in_bounds(v, W, H)]
         if bad:
             # 기준 창이 영역을 지정할 때의 창과 달랐던 것 (예전 설정 등). 그대로 옮기면 화면 밖으로 나가니 건드리지 않음

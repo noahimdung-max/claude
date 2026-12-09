@@ -228,10 +228,10 @@
     const [c, W, H] = hiDpi($('#traceCv'));
     c.clearRect(0, 0, W, H);
     const y1 = H * 0.75 - H * 0.55;
-    c.setLineDash([4, 3]); c.strokeStyle = '#7CCB84'; c.lineWidth = 1;
+    c.setLineDash([4, 3]); c.strokeStyle = '#B03A2E'; c.lineWidth = 1;
     c.beginPath(); c.moveTo(4, y1); c.lineTo(W - 4, y1); c.stroke(); c.setLineDash([]);
-    c.font = '11px "Gowun Dodum"'; c.fillStyle = '#B6E3BC'; c.textAlign = 'right'; c.fillText('입질 기준', W - 6, y1 + 12);
-    [[0, '#5FB8F0'], [1, '#7CCB84']].forEach(([idx, col]) => {
+    c.font = '11px "Gowun Dodum"'; c.fillStyle = '#B03A2E'; c.textAlign = 'right'; c.fillText('입질 기준', W - 6, y1 + 12);
+    [[0, '#2E5F8A'], [1, '#2E7D5B']].forEach(([idx, col]) => {
       if (tr.length < 2) return;
       c.strokeStyle = col; c.lineWidth = 2; c.beginPath();
       tr.forEach((t, i) => {
@@ -241,23 +241,23 @@
       });
       c.stroke();
     });
-    c.textAlign = 'left'; c.fillStyle = '#5FB8F0'; c.fillText('━ 가라앉음', 6, 12);
-    c.fillStyle = '#7CCB84'; c.fillText('━ 물보라', 78, 12);
+    c.textAlign = 'left'; c.fillStyle = '#2E5F8A'; c.fillText('━ 가라앉음', 6, 12);
+    c.fillStyle = '#2E7D5B'; c.fillText('━ 물보라', 78, 12);
   }
   function drawBar(b) {
     const [c, W, H] = hiDpi($('#barCv'));
     c.clearRect(0, 0, W, H);
-    c.font = '13px "Gowun Dodum"'; c.fillStyle = '#C9DCE5'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.font = '13px "Gowun Dodum"'; c.fillStyle = '#76644D'; c.textAlign = 'center'; c.textBaseline = 'middle';
     if (!b || !b.roi) { c.fillText('미니게임이 뜨면 바를 자동으로 찾아요', W / 2, H / 2); return; }
     if (!b.active) { c.fillText('미니게임 기다리는 중 ...', W / 2, H / 2); return; }
     const sc = (W - 8) / b.w;
     if (b.zone != null) {
       const zw = b.zw * sc, zx = 4 + b.zone * sc;
-      c.strokeStyle = '#7CCB84'; c.lineWidth = 2; c.strokeRect(zx - zw / 2, 4, zw, H - 8);
+      c.strokeStyle = '#2E7D5B'; c.lineWidth = 2; c.strokeRect(zx - zw / 2, 4, zw, H - 8);
     }
     if (b.fish != null) {
       const x = 4 + b.fish * sc;
-      c.fillStyle = '#FFB45C'; c.beginPath(); c.ellipse(x, H / 2, 8, 5, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#E07A2E'; c.beginPath(); c.ellipse(x, H / 2, 8, 5, 0, 0, Math.PI * 2); c.fill();
       c.beginPath(); c.moveTo(x - 7, H / 2); c.lineTo(x - 13, H / 2 - 5); c.lineTo(x - 13, H / 2 + 5); c.fill();
     }
   }
@@ -525,6 +525,45 @@
     if (d.confirm) api('answer', d.token, v);
   }
 
+  // ---------------- 업데이트 · 버전 ----------------
+  let rels = [];
+  function onUpdate(u) {
+    if (!u) return;
+    $('#updCur').textContent = u.dev ? '개발판 (소스 실행)' : 'v' + u.current;
+    $('#updAuto').checked = !!u.auto;
+    $('#updText').textContent = u.text || '-';
+    $('#updText').style.color = u.state === 'error' ? 'var(--bad)' : (u.state === 'available' || u.state === 'ready' ? 'var(--blue)' : '');
+    const m = $('#updMeter'), busy = u.state === 'downloading';
+    m.hidden = !busy;
+    if (busy) { m.firstElementChild.style.width = Math.round(u.pct || 0) + '%'; m.setAttribute('aria-valuenow', Math.round(u.pct || 0)); }
+    $('#updCheck').disabled = u.dev || busy || u.state === 'checking';
+    const chip = $('#updChip');
+    chip.hidden = !['available', 'downloading', 'ready'].includes(u.state);
+    chip.textContent = busy ? `새 버전 받는 중 ${Math.round(u.pct || 0)}%` : (u.state === 'ready' ? '새 버전 준비됨' : '새 버전 있음');
+    if (u.releases) {
+      rels = u.releases;
+      const sel = $('#updSel'), keep = sel.value;
+      sel.innerHTML = '';
+      rels.forEach(r => {
+        const o = document.createElement('option');
+        o.value = r.version;
+        o.textContent = `v${r.version}  ${r.date || ''}${r.cmp === 0 ? '  (지금)' : ''}${r.hasUpdater ? '' : '  · 앱 안 업데이트 없음'}`;
+        sel.appendChild(o);
+      });
+      if (keep && rels.some(r => r.version === keep)) sel.value = keep;
+      showRel();
+    }
+    $('#updGo').disabled = u.dev || busy || !rels.length;
+  }
+  function showRel() {
+    const r = rels.find(x => x.version === $('#updSel').value);
+    $('#updNotes').textContent = r ? (r.notes || '(바뀐 점 설명 없음)') : '';
+    const b = $('#updGo');
+    b.textContent = !r || r.cmp === 0 ? '지금 버전' : (r.cmp > 0 ? `v${r.version} 로 올리기` : `v${r.version} 로 내리기`);
+    b.className = 'btn ' + (r && r.cmp < 0 ? 'danger' : 'primary');
+    if (r && r.cmp === 0) b.disabled = true;
+  }
+
   // ---------------- 파이썬 -> 화면 ----------------
   const App = {
     push(kind, data) {
@@ -546,6 +585,7 @@
         case 'packMade': $('#packText').textContent = data; $('#packText').style.color = 'var(--ok)'; break;
         case 'repairGuide': $('#repairGuide').hidden = !data; $('#repairGuide').textContent = data || ''; break;
         case 'mini': document.body.classList.toggle('mini', !!data); break;
+        case 'update': onUpdate(data); break;
       }
     }
   };
@@ -603,6 +643,11 @@
     $('#turnTest').addEventListener('click', () => api('test_turn'));
     $('#useAngle').addEventListener('click', () => api('use_angle', $('#sens').value, $('#yaw').value, $('#pitch').value));
     $('#quitBtn').addEventListener('click', () => api('quit'));
+    $('#updAuto').addEventListener('change', e => api('set_auto_update', e.target.checked));
+    $('#updCheck').addEventListener('click', () => api('update_check'));
+    $('#updSel').addEventListener('change', () => { $('#updGo').disabled = false; showRel(); });
+    $('#updGo').addEventListener('click', () => { const v = $('#updSel').value; if (v) api('install_version', v); });
+    $('#updChip').addEventListener('click', () => go('settings'));
     $('#dlgOk').addEventListener('click', () => closeDialog(true));
     $('#dlgNo').addEventListener('click', () => closeDialog(false));
     document.addEventListener('keydown', e => {
@@ -628,6 +673,9 @@
     onStatus(init.status);
     (init.logs || []).forEach(addLog);
     if (init.mini) document.body.classList.add('mini');
+    const d = new Date();
+    $('#today').textContent = `${d.getMonth() + 1}월 ${d.getDate()}일 ${'일월화수목금토'[d.getDay()]}요일`;
+    onUpdate(await api('update_info'));
   }
 
   // ---------------- 미리보기 (파이썬 없이 브라우저로 열었을 때) ----------------
@@ -645,6 +693,10 @@
           if (args[0] === 'log') { const h = {}; const d = new Date(); for (let i = 0; i < 14; i++) { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() - i); if (i % 3 !== 2) h[iso(x)] = { caught: 20 + (i * 37) % 90, casts: 30 + (i * 41) % 100, seconds: 3600 + i * 400, colors: { '파랑': 10 + i, '초록': 7, '빨강': 3 } }; } App.push('history', { hist: h, today: iso(d) }); }
           return null;
         case 'run_analysis': return '미리보기에서는 분석 결과가 없어요.';
+        case 'update_info': return { current: '1.11.0', auto: true, dev: false, state: 'downloading', text: 'v1.12.0 받는 중...', pct: 42, page: '',
+          releases: [{ version: '1.12.0', date: '2026-12-20', notes: '- 미리보기용 가짜 버전\n- 찌 감지 개선', hasUpdater: true, cmp: 1 },
+            { version: '1.11.0', date: '2026-12-10', notes: '- 낚시 수첩 화면\n- 자동 업데이트·버전 내리기', hasUpdater: true, cmp: 0 },
+            { version: '1.10.0', date: '2026-12-01', notes: '- 웹 화면 + fishbridge 모드', hasUpdater: false, cmp: -1 }] };
         case 'begin_set': App.push('guide', { text: '게임에서 [미리보기] 장면을 띄우고 F7 !' }); return null;
         default: return null;
       }

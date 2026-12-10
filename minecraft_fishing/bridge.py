@@ -122,6 +122,10 @@ class Bridge:
         "dur": [남은, 최대] 또는 None (slot=0 이면 들고 있는 칸)}"""
         return self.call(f"inv {int(slot)}")
 
+    def bite(self):
+        """{"bobber": 찌가 떠 있나, "biting": 물고기가 물었나} (모드 1.1.0+, 예전 모드면 BridgeError '모르는 명령')"""
+        return self.call("bite")
+
     def state(self):
         """{"focused": 창이 앞에 있나, "screen": 열린 화면 이름 또는 None, "paused": 일시정지 메뉴}"""
         return self.call("state")

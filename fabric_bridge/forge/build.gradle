@@ -1,0 +1,45 @@
+// 낚시 연결 모드 - 포지판. 본체는 ../src/common (패브릭·네오포지와 같은 파일)
+plugins {
+    id 'java'
+    id 'net.minecraftforge.gradle' version '[7.0.17,8)'
+}
+
+def modVersion = file('../gradle.properties').readLines().find { it.startsWith('version=') }.substring(8)
+version = modVersion
+group = 'fishbridge'
+base { archivesName = 'fishbridge-forge-mc26.3' }
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+
+sourceSets.main.java.srcDir '../src/common/java'
+
+minecraft {
+    runs {
+        configureEach {
+            workingDir = layout.projectDirectory.dir('run')
+            systemProperty 'fishbridge.port', '47322'    // 개발용 시험: 진짜 게임(47321)과 안 겹치게
+        }
+        register('client')
+    }
+}
+
+repositories {
+    minecraft.mavenizer(it)
+    maven fg.forgeMaven
+    maven fg.minecraftLibsMaven
+    mavenCentral()
+}
+
+dependencies {
+    implementation minecraft.dependency('net.minecraftforge:forge:26.3-66.1.11')
+    annotationProcessor 'net.minecraftforge:eventbus-validator:7.0.6'
+}
+
+processResources {
+    inputs.property 'version', modVersion
+    filesMatching('META-INF/mods.toml') { expand 'version': modVersion }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}

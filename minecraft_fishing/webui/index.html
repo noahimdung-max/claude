@@ -69,6 +69,7 @@
   </div>
   <nav class="tabs" aria-label="화면">
     <button class="tab" type="button" data-go="home" aria-current="page"><svg width="18" height="18" aria-hidden="true"><use href="#i-home"/></svg><span>홈</span></button>
+    <button class="tab" type="button" data-go="launcher"><svg width="18" height="18" aria-hidden="true"><use href="#i-play"/></svg><span>런처</span></button>
     <button class="tab" type="button" data-go="log"><svg width="18" height="18" aria-hidden="true"><use href="#i-chart"/></svg><span>기록</span></button>
     <button class="tab" type="button" data-go="rod"><svg width="18" height="18" aria-hidden="true"><use href="#i-rod"/></svg><span>낚싯대</span></button>
     <button class="tab" type="button" data-go="settings"><svg width="18" height="18" aria-hidden="true"><use href="#i-gear"/></svg><span>설정</span></button>
@@ -98,6 +99,7 @@
       </div>
       <div class="tools">
         <button class="upd-chip" type="button" id="updChip" hidden></button>
+        <button class="upd-chip mod-chip" type="button" id="modChip" hidden title="낚시 연결 모드가 켜진 마크와 연결돼요">모드 연결됨</button>
         <button class="btn" type="button" id="topBtn" aria-pressed="true" title="다른 창보다 항상 위에 둠">
           <svg width="16" height="16" aria-hidden="true"><use href="#i-pin"/></svg><span>항상 위</span></button>
         <button class="btn" type="button" id="miniBtn" title="게임 옆에 띄우는 작은 창">
@@ -443,6 +445,38 @@
           <label class="pill"><input type="radio" name="win_preset" value="large"><span>크게</span></label>
         </div></fieldset>
       <button class="btn danger" type="button" id="quitBtn">완전 종료 (F12)</button>
+    </section>
+  </main>
+
+  <!-- ================= 런처 ================= -->
+  <main data-page="launcher" hidden style="display:flex;flex-direction:column;gap:14px">
+    <section class="card" aria-labelledby="h-lau">
+      <h2 id="h-lau"><span class="ic"><svg width="18" height="18" aria-hidden="true"><use href="#i-play"/></svg></span>마크 런처 (마크 26.3 전용)</h2>
+      <p class="desc">공식 마크 런처에 '낚시 매크로 26.3' 프로필을 만들어요. 낚시 연결 모드가 들어 있어서 찌·자막을 지정하지 않아도 입질을 알아채요. 로그인은 공식 런처가 해요 (이 프로그램은 계정에 손대지 않아요).</p>
+      <fieldset><legend>로더</legend>
+        <div class="pills" id="lauLoaders">
+          <label class="pill"><input type="radio" name="lau_loader" value="fabric" checked><span>패브릭</span></label>
+          <label class="pill"><input type="radio" name="lau_loader" value="forge"><span>포지</span></label>
+          <label class="pill"><input type="radio" name="lau_loader" value="neoforge"><span>네오포지</span></label>
+        </div></fieldset>
+      <div class="status"><span class="lab">이 로더 설치</span><span class="badge b-off" id="lauSt">-</span><button class="btn" type="button" id="lauInstall">설치하기</button></div>
+      <p class="desc" id="lauText" role="status"></p>
+      <div><button class="btn primary" type="button" id="lauPlay"><svg width="16" height="16" aria-hidden="true"><use href="#i-play"/></svg><span>게임 열기 (공식 런처)</span></button></div>
+      <p class="desc">공식 런처가 열리면 방금 설치한 프로필이 골라져 있어요. Play 만 누르면 돼요. 키 설정·서버 목록은 처음 설치할 때 원래 마크에서 가져와요.</p>
+    </section>
+
+    <section class="card" aria-labelledby="h-mymods">
+      <h2 id="h-mymods"><span class="ic" style="background:#E3F4EA;color:#1B6B3A"><svg width="18" height="18" aria-hidden="true"><use href="#i-pack"/></svg></span>내 모드</h2>
+      <p class="desc">고른 로더 + 마크 26.3 용 jar 만 들어가요. 다른 버전·다른 로더용은 이유를 알려 주고 안 넣어요. 로더마다 폴더가 따로예요.</p>
+      <ul class="modlist" id="lauMods"></ul>
+      <div class="inline"><button class="btn" type="button" id="lauAdd">모드 넣기 (jar)</button><button class="btn" type="button" id="lauFolder">모드 폴더 열기</button></div>
+    </section>
+
+    <section class="card" aria-labelledby="h-link">
+      <h2 id="h-link"><span class="ic" style="background:#FFF1E2;color:#A84E0E"><svg width="18" height="18" aria-hidden="true"><use href="#i-bobber"/></svg></span>모드 연결 확인</h2>
+      <div class="status"><span class="lab">낚시 연결 모드</span><span class="badge b-off" id="modSt">게임 안 켜짐</span><span></span></div>
+      <p class="desc" id="modText" role="status">모드 넣은 마크를 켜면 타이틀 화면부터 여기 '연결됨'이 떠요.</p>
+      <p class="desc">확인하는 법: 게임에서 낚싯대를 던지면 '찌 떠 있음', 물고기가 물면 잠깐 '물었음!'이 떠요. 낚시를 시작하면(F8) 활동 기록에 '입질! (모드, 몇 초)'가 찍혀요.</p>
     </section>
   </main>
 

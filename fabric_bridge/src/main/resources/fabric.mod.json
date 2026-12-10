@@ -12,7 +12,7 @@
 	"icon": "assets/fishbridge/icon.png",
 	"environment": "client",
 	"entrypoints": {
-		"client": ["fishbridge.FishBridge"]
+		"client": ["fishbridge.FabricEntry"]
 	},
 	"mixins": [
 		{

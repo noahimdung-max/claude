@@ -18,6 +18,7 @@ class FakeMod(socketserver.ThreadingTCPServer):
     def __init__(self):
         self.got = []
         self.sneaking = False
+        self.bites = None                    # None = 예전 모드(bite 모름), 아니면 [(찌 있음, 물었음), ...] 차례로 (마지막 값 유지)
         super().__init__(("127.0.0.1", 0), Handler)
         self.port = self.server_address[1]
         threading.Thread(target=self.serve_forever, daemon=True).start()
@@ -36,6 +37,12 @@ class Handler(socketserver.StreamRequestHandler):
                 ans = {"ok": True}
             elif line.startswith("inv"):
                 ans = {"ok": True, "empty": 30, "map": [True] * 30 + [False] * 6, "sel": 1, "dur": [53, 64]}
+            elif line == "bite":
+                if srv.bites is None:
+                    ans = {"ok": False, "err": "모르는 명령: bite"}
+                else:
+                    b, k = srv.bites[0] if len(srv.bites) == 1 else srv.bites.pop(0)
+                    ans = {"ok": True, "bobber": b, "biting": k}
             elif line == "state":
                 ans = {"ok": True, "focused": False, "screen": None, "paused": False, "inWorld": True}
             else:
@@ -43,11 +50,12 @@ class Handler(socketserver.StreamRequestHandler):
             self.wfile.write((json.dumps(ans) + "\n").encode())
 
 
-def bridged_macro(**over):
+def bridged_macro(bites=None, **over):
     sc = fakes.Scene()
     m = fakes.make_macro(sc, background=True, **over)
     m.bg_mode = True
     srv = FakeMod()
+    srv.bites = bites
     m.bridge = bridge.Bridge(srv.port)
     m.bridge.connect()
     m.said = []
@@ -110,6 +118,27 @@ class UsesMod(unittest.TestCase):
             self.assertEqual(fakes.EVENTS[-1][0], "win.post_shift")   # 같은 방식으로 뗌
         finally:
             fakes.sys.modules["winapi"].is_foreground = lambda h: True
+
+    def test_bite_from_mod_needs_no_regions(self):
+        seq = [(False, False)] * 3 + [(True, False)] * 5 + [(True, True)]
+        m, srv = bridged_macro(bites=seq, bite_mode="both", bobber_roi=None, subtitle_roi=None)
+        self.assertIsNone(m.missing_setup())                  # 찌·자막 지정 없어도 시작 가능
+        m.screen.grab = lambda *a: self.fail("화면을 보면 안 됨")
+        self.assertTrue(m.wait_bite())
+        self.assertTrue(any("입질! (모드" in s for s in m.said))
+        m.bridge.close()
+
+    def test_mod_bobber_gone_recasts(self):
+        m, srv = bridged_macro(bites=[(True, False)] * 3 + [(False, False)], bobber_roi=None)
+        self.assertFalse(m.wait_bite())
+        self.assertTrue(any("찌가 물에 없음" in s for s in m.said))
+        m.bridge.close()
+
+    def test_old_mod_still_needs_regions(self):
+        m, srv = bridged_macro(bites=None, bite_mode="both", bobber_roi=None, subtitle_roi=None)
+        self.assertIn("지정해야", m.missing_setup())
+        self.assertIsNotNone(m.bridge)                        # 연결은 그대로 (입력·인벤엔 계속 씀)
+        m.bridge.close()
 
     def test_no_mod_running(self):
         s = socket.socket()

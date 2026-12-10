@@ -527,6 +527,49 @@
 
   // ---------------- 업데이트 · 버전 ----------------
   let rels = [];
+  // ---------------- 런처 ----------------
+  let lau = { loader: 'fabric', loaders: [], mods: [] };
+  function onLauncher(d) {
+    if (!d) return;
+    lau = d;
+    $$('input[name="lau_loader"]').forEach(r => { r.checked = r.value === d.loader; });
+    const me = d.loaders.find(x => x.id === d.loader) || {};
+    const st = $('#lauSt');
+    st.textContent = d.busy ? '설치 중...' : me.installed ? '설치됨' : '안 됨';
+    st.className = 'badge ' + (d.busy ? 'b-auto' : me.installed ? 'b-ok' : 'b-off');
+    $('#lauInstall').textContent = me.installed ? '다시 설치 (모드 새로)' : '설치하기';
+    $('#lauInstall').disabled = !!d.busy;
+    const ul = $('#lauMods');
+    ul.textContent = '';
+    if (!d.mods.length) {
+      const li = document.createElement('li'); li.className = 'empty'; li.textContent = '넣은 모드 없음 (낚시 연결 모드는 자동으로 들어가 있어요)'; ul.appendChild(li);
+    }
+    d.mods.forEach(n => {
+      const li = document.createElement('li');
+      const sp = document.createElement('span'); sp.textContent = n;
+      const b = document.createElement('button'); b.className = 'btn'; b.type = 'button'; b.textContent = '빼기';
+      b.setAttribute('aria-label', n + ' 빼기');
+      b.addEventListener('click', async () => onLauncher(await api('launcher_remove', lau.loader, n)));
+      li.append(sp, b); ul.appendChild(li);
+    });
+  }
+
+  function onModLink(m) {
+    const st = $('#modSt'), tx = $('#modText'), chip = $('#modChip');
+    chip.hidden = !m.ok;
+    if (!m.ok) {
+      st.textContent = '게임 안 켜짐'; st.className = 'badge b-off';
+      tx.textContent = '모드 넣은 마크를 켜면 타이틀 화면부터 여기 \'연결됨\'이 떠요.';
+      return;
+    }
+    st.textContent = m.using ? '낚시에 쓰는 중' : '연결됨'; st.className = 'badge b-ok';
+    let t = `${m.loader} · 모드 ${m.ver} · 마크 ${m.mc}`;
+    const b = m.bite;
+    if (b && b.err) t += ' · 예전 모드라 입질 알림 없음 -> 위에서 \'다시 설치\'';
+    else if (b) t += b.biting ? ' · 물었음!' : b.bobber ? ' · 찌 떠 있음' : ' · 찌 없음';
+    tx.textContent = t;
+  }
+
   function onUpdate(u) {
     if (!u) return;
     $('#updCur').textContent = u.dev ? '개발판 (소스 실행)' : 'v' + u.current;
@@ -586,6 +629,9 @@
         case 'repairGuide': $('#repairGuide').hidden = !data; $('#repairGuide').textContent = data || ''; break;
         case 'mini': document.body.classList.toggle('mini', !!data); break;
         case 'update': onUpdate(data); break;
+        case 'launcher': onLauncher(data); break;
+        case 'launcherText': $('#lauText').textContent = data; break;
+        case 'modlink': onModLink(data); break;
       }
     }
   };
@@ -648,6 +694,12 @@
     $('#updSel').addEventListener('change', () => { $('#updGo').disabled = false; showRel(); });
     $('#updGo').addEventListener('click', () => { const v = $('#updSel').value; if (v) api('install_version', v); });
     $('#updChip').addEventListener('click', () => go('settings'));
+    $('#modChip').addEventListener('click', () => go('launcher'));
+    $$('input[name="lau_loader"]').forEach(r => r.addEventListener('change', async () => onLauncher(await api('launcher_info', r.value))));
+    $('#lauInstall').addEventListener('click', () => { $('#lauText').textContent = '시작하는 중...'; api('launcher_install', lau.loader); });
+    $('#lauAdd').addEventListener('click', () => api('launcher_add', lau.loader));
+    $('#lauFolder').addEventListener('click', () => api('launcher_folder', lau.loader));
+    $('#lauPlay').addEventListener('click', () => api('launcher_play'));
     $('#dlgOk').addEventListener('click', () => closeDialog(true));
     $('#dlgNo').addEventListener('click', () => closeDialog(false));
     document.addEventListener('keydown', e => {
@@ -676,6 +728,7 @@
     const d = new Date();
     $('#today').textContent = `${d.getMonth() + 1}월 ${d.getDate()}일 ${'일월화수목금토'[d.getDay()]}요일`;
     onUpdate(await api('update_info'));
+    onLauncher(await api('launcher_info'));
   }
 
   // ---------------- 미리보기 (파이썬 없이 브라우저로 열었을 때) ----------------
@@ -693,6 +746,7 @@
           if (args[0] === 'log') { const h = {}; const d = new Date(); for (let i = 0; i < 14; i++) { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() - i); if (i % 3 !== 2) h[iso(x)] = { caught: 20 + (i * 37) % 90, casts: 30 + (i * 41) % 100, seconds: 3600 + i * 400, colors: { '파랑': 10 + i, '초록': 7, '빨강': 3 } }; } App.push('history', { hist: h, today: iso(d) }); }
           return null;
         case 'run_analysis': return '미리보기에서는 분석 결과가 없어요.';
+        case 'launcher_info': return { loader: args[0] || 'fabric', mc: '26.3', busy: false, mods: ['sodium-fabric-0.7.0+mc26.3.jar'], loaders: [{ id: 'fabric', name: '패브릭', installed: true }, { id: 'forge', name: '포지', installed: false }, { id: 'neoforge', name: '네오포지', installed: false }] };
         case 'update_info': return { current: '1.11.0', auto: true, dev: false, state: 'downloading', text: 'v1.12.0 받는 중...', pct: 42, page: '',
           releases: [{ version: '1.12.0', date: '2026-12-20', notes: '- 미리보기용 가짜 버전\n- 찌 감지 개선', hasUpdater: true, cmp: 1 },
             { version: '1.11.0', date: '2026-12-10', notes: '- 낚시 수첩 화면\n- 자동 업데이트·버전 내리기', hasUpdater: true, cmp: 0 },

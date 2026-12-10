@@ -1,0 +1,24 @@
+modLoader="javafml"
+loaderVersion="[1,)"
+license="CC0-1.0"
+
+[[mods]]
+modId="fishbridge"
+version="${version}"
+displayName="Fish Bridge (마크 낚시 매크로 연결)"
+authors="noahimdung-max"
+description='''마크 낚시 매크로가 웅크리기·우클릭·좌클릭·인벤 정보·입질을 게임 안에서 처리하게 해주는 연결 모드. 같은 PC(127.0.0.1)에서만 연결됨.'''
+
+[[dependencies.fishbridge]]
+    modId="neoforge"
+    type="required"
+    versionRange="[${neo_version},)"
+    ordering="NONE"
+    side="CLIENT"
+
+[[dependencies.fishbridge]]
+    modId="minecraft"
+    type="required"
+    versionRange="[26.3,26.4)"
+    ordering="NONE"
+    side="CLIENT"

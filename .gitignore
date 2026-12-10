@@ -12,3 +12,6 @@ tooltip_debug.png
 macro.log
 macro.log.1
 minecraft_fishing/anvil_view.png
+
+# 런처용 모드 jar (빌드 때 CI 가 넣음)
+minecraft_fishing/mods/

@@ -32,6 +32,8 @@ from common import (BOBBER_PACK_VERSIONS, BOBBER_STYLES, ANVIL_PATH, SUBTITLE_PA
                     subtitle_search_roi, view_roi, load_history, read_number, hotbar_points, snap_slot,
                     detect_gui_scale, DATA_DIR)
 import analysis
+import bridge
+import launcher
 import updater
 from fishing_macro import MEMLOG, Macro, notify, save_error
 import winapi
@@ -213,6 +215,29 @@ class Bridge:
     def install_version(self, version):
         threading.Thread(target=self._app.guard(self._app.install_version), args=(str(version),), daemon=True).start()
 
+    # ---------- 런처 (공식 런처 프로필 + 내 모드) ----------
+    def launcher_info(self, loader=None):
+        return self._app.launcher_info(loader)
+
+    def launcher_install(self, loader):
+        threading.Thread(target=self._app.guard(self._app.launcher_install), args=(str(loader),), daemon=True).start()
+
+    def launcher_add(self, loader):
+        threading.Thread(target=self._app.guard(self._app.launcher_add), args=(str(loader),), daemon=True).start()
+
+    def launcher_remove(self, loader, name):
+        launcher.remove_mod(str(loader), str(name))
+        return self._app.launcher_info(loader)
+
+    def launcher_folder(self, loader):
+        d = launcher.mods_dir(str(loader))
+        d.mkdir(parents=True, exist_ok=True)
+        os.startfile(d)
+
+    def launcher_play(self):
+        if not launcher.open_launcher():
+            self._app.alert("런처", "공식 마크 런처를 못 찾았어. 직접 켜서 '낚시 매크로 26.3' 프로필로 Play 해줘", "warn")
+
     def quit(self):
         self._app.close()
 
@@ -238,6 +263,8 @@ class WebApp:
         self._closing = False
         self._early_logs = []
         self.upd = {"state": "idle", "text": "", "pct": None, "releases": []}
+        self._lau_busy = False
+        self._probe_busy = False
         self.upd_wake = threading.Event()                 # '지금 확인' 이나 자동 업데이트를 켜면 바로 확인
         self.upd_busy = threading.Lock()                  # 받기·바꾸기는 한 번에 하나
         self.cfg.setdefault("win_preset", "mid")
@@ -492,6 +519,9 @@ class WebApp:
         snap = self.snapshot()
         if snap:
             self.push("state", snap)
+        if (self.page == "launcher" and n % 5 == 0 or self.page == "home" and n % 20 == 0) and not self._probe_busy:
+            self._probe_busy = True
+            threading.Thread(target=self.guard(self.probe_mod), daemon=True).start()
         if self.page == "rod" and n % 5 == 0:
             self.push("rod", self.rod_data())
         if self.page == "log" and n % 30 == 0:
@@ -501,6 +531,67 @@ class WebApp:
             if st != getattr(self, "_last_status", None):
                 self._last_status = st
                 self.push("status", st)
+
+    # ---------- 런처 ----------
+    def launcher_info(self, loader=None):
+        ls = [{"id": k, "name": v, "installed": launcher.installed(k)} for k, v in launcher.LOADERS.items()]
+        if loader not in launcher.LOADERS:
+            loader = next((x["id"] for x in ls if x["installed"]), "fabric")
+        return {"loader": loader, "loaders": ls, "mods": launcher.list_mods(loader), "busy": self._lau_busy,
+                "mc": launcher.MC_VERSION}
+
+    def launcher_install(self, loader):
+        if self._lau_busy:
+            return
+        self._lau_busy = True
+        self.push("launcher", self.launcher_info(loader))
+        try:
+            def say(t):
+                self.push("launcherText", t)
+                self.log("[런처] " + t)
+            launcher.install(loader, say)
+            self.alert("런처", f"공식 런처에 '{launcher.profile_name(loader)}' 프로필을 만들었어.\n\n"
+                             "'게임 열기'를 누르고 공식 런처에서 Play 만 누르면 돼. 게임이 켜지면 여기 '모드 연결 확인'에 '연결됨'이 떠.")
+        except launcher.LauncherError as e:
+            self.push("launcherText", str(e))
+            self.alert("런처", str(e), "bad")
+        except OSError as e:                                     # 인터넷 끊김 등
+            self.push("launcherText", f"설치 실패: {e}")
+            self.alert("런처", f"설치 실패 (인터넷 연결 확인): {e}", "bad")
+        finally:
+            self._lau_busy = False
+            self.push("launcher", self.launcher_info(loader))
+
+    def launcher_add(self, loader):
+        paths = self.window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=True, file_types=("모드 (*.jar)",))
+        if not paths:
+            return
+        added, skipped = launcher.add_mods(loader, list(paths) if isinstance(paths, (list, tuple)) else [paths])
+        lines = [f"넣음: {n}" for n in added] + [f"안 넣음: {n} -> {why}" for n, why in skipped]
+        self.alert("내 모드", "\n".join(lines) or "넣은 게 없어", "warn" if skipped else "info")
+        self.push("launcher", self.launcher_info(loader))
+
+    def probe_mod(self):
+        """모드 연결 확인 (런처·홈 화면용): 게임이 켜져 있으면 모드가 127.0.0.1 에서 기다림."""
+        try:
+            m = self.macro
+            if m and m.running and m.bridge and m.bridge.alive:
+                info, bite, using = m.bridge.info, None, True
+            else:
+                b = bridge.try_connect()
+                if not b:
+                    self.push("modlink", {"ok": False})
+                    return
+                info, using = b.info, False
+                try:
+                    bite = b.bite()
+                except bridge.BridgeError as e:
+                    bite = {"err": str(e)}
+                b.close()
+            self.push("modlink", {"ok": True, "using": using, "loader": launcher.LOADERS.get(info.get("loader"), "패브릭"),
+                                  "ver": info.get("ver"), "mc": info.get("mc"), "bite": bite})
+        finally:
+            self._probe_busy = False
 
     def bring_front(self):
         try:

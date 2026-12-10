@@ -51,6 +51,12 @@ fm.save_config = lambda c: None
 fm.save_history = lambda *a, **k: None
 fm.alert = lambda m: EVENTS.append(("alert", m))
 fm.notify = lambda *a: None
+
+import socket as _socket                       # noqa: E402
+_s = _socket.socket()
+_s.bind(("127.0.0.1", 0))
+fm.bridge.PORT = _s.getsockname()[1]           # 시험 중엔 진짜 마크 모드(47321)에 붙지 않게: 아무도 안 듣는 포트
+_s.close()
 SAVED = []                                    # 진단용으로 저장하려던 그림 이름 (실제 파일은 안 씀)
 fm.save_debug_image = lambda img, name: SAVED.append(name)
 common.save_config = lambda c: None

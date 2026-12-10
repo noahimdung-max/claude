@@ -13,6 +13,7 @@ loom {
 		client {
 			// 개발용 시험: 시험용 명령(devcmd) 켜기 + 만들어 둔 시험 월드로 바로 들어가기
 			vmArg "-Dfishbridge.dev=true"
+			vmArg "-Dfishbridge.port=47324"    // 진짜 게임(47321)과 안 겹치게
 			programArgs "--quickPlaySingleplayer", "New World"
 		}
 	}
@@ -24,6 +25,9 @@ loom {
 		}
 	}
 }
+
+// 패브릭·포지·네오포지가 같이 쓰는 본체 (src/common)
+sourceSets.client.java.srcDir 'src/common/java'
 
 dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"

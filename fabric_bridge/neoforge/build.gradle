@@ -1,0 +1,43 @@
+// 낚시 연결 모드 - 네오포지판. 본체는 ../src/common (패브릭·포지와 같은 파일)
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.150'
+}
+
+def modVersion = file('../gradle.properties').readLines().find { it.startsWith('version=') }.substring(8)
+version = modVersion
+group = 'fishbridge'
+base { archivesName = 'fishbridge-neoforge-mc26.3' }
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+
+sourceSets.main.java.srcDir '../src/common/java'
+
+neoForge {
+    version = project.neo_version
+    runs {
+        client {
+            client()
+            systemProperty 'fishbridge.port', '47323'    // 개발용 시험: 진짜 게임(47321)과 안 겹치게
+        }
+    }
+    mods {
+        fishbridge {
+            sourceSet(sourceSets.main)
+        }
+    }
+}
+
+var generateModMetadata = tasks.register("generateModMetadata", ProcessResources) {
+    var props = [version: modVersion, neo_version: project.neo_version]
+    inputs.properties props
+    expand props
+    from "src/main/templates"
+    into "build/generated/sources/modMetadata"
+}
+sourceSets.main.resources.srcDir generateModMetadata
+neoForge.ideSyncTask generateModMetadata
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}

@@ -63,6 +63,20 @@ jobs:
           PYTHONIOENCODING: utf-8
         run: python ci_test_winapi.py
 
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Build fishbridge mods - 낚시 연결 모드 패브릭·포지·네오포지 (exe 안에 같이 넣음)
+        working-directory: fabric_bridge
+        run: |
+          ./gradlew.bat --no-daemon build
+          Push-Location forge; ./gradlew.bat --no-daemon build; Pop-Location
+          Push-Location neoforge; ./gradlew.bat --no-daemon build; Pop-Location
+          New-Item -ItemType Directory -Force ../minecraft_fishing/mods, ../minecraft_fishing/dist | Out-Null
+          Get-ChildItem build/libs/fishbridge-mc*.jar, forge/build/libs/fishbridge-*.jar, neoforge/build/libs/fishbridge-*.jar -Exclude *-sources.jar | ForEach-Object { Copy-Item $_ ../minecraft_fishing/mods/; Copy-Item $_ ../minecraft_fishing/dist/ }
+
       - name: Build exe
         run: >
           pyinstaller --noconfirm --onefile --windowed
@@ -70,6 +84,7 @@ jobs:
           --icon icon.ico
           --add-data "fonts;fonts"
           --add-data "webui;webui"
+          --add-data "mods;mods"
           --add-data "icon.ico;."
           --hidden-import app
           --hidden-import webapp
@@ -85,17 +100,6 @@ jobs:
       - name: Smoke test (open window, every page)
         timeout-minutes: 2
         run: python -c "import app; a = app.App(); [a.show_page(k) or a.root.update() for k in a.pages]; a.toggle_theme(); a.root.update(); a.close(); print('ui ok')"
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "25"
-
-      - name: Build fishbridge mod (Fabric, 낚시 연결 모드)
-        working-directory: fabric_bridge
-        run: |
-          ./gradlew.bat --no-daemon build
-          Copy-Item build/libs/fishbridge-mc*.jar ../minecraft_fishing/dist/ -Exclude *-sources.jar
 
       - name: Make bobber resource packs (also a test of the pack writer)
         run: python -c "import zipfile; from common import write_bobber_pack, BOBBER_PACK_VERSIONS; [print(p.name, zipfile.ZipFile(p).namelist()) for p in (write_bobber_pack('dist', s, v) for s in ('magenta', 'lime') for v in BOBBER_PACK_VERSIONS)]"

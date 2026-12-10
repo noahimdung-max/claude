@@ -188,13 +188,16 @@ class Macro:
     def missing_setup(self):
         c = self.cfg
         has_sub = bool(c["subtitle_roi"]) and self.subtitle_template() is not None
+        need = None
         if c["bite_mode"] == "subtitle" and not has_sub:
-            return "입질 자막을 먼저 지정해야 함"
+            need = "입질 자막을 먼저 지정해야 함"
         if c["bite_mode"] == "bobber" and not c["bobber_roi"]:
-            return "찌 영역을 먼저 지정해야 함"
+            need = "찌 영역을 먼저 지정해야 함"
         if c["bite_mode"] == "both" and not has_sub and not c["bobber_roi"]:
-            return "입질 자막이나 찌 영역 중 하나는 지정해야 함"
-        return None
+            need = "입질 자막이나 찌 영역 중 하나는 지정해야 함"
+        if need and self.mod_bite():                    # 모드가 입질을 알려주면 영역 지정 필요 없음
+            return None
+        return need
 
     def toggle(self):
         self.logger.write("KEY", "시작/정지 요청")
@@ -266,6 +269,19 @@ class Macro:
             self.out("[주의] 마크 26.x 는 뒤에 있으면 매크로가 보내는 키(Shift·E)를 무시해서 미니게임을 못 해. "
                      "낚시 연결 모드(fishbridge)를 설치하거나(가이드 탭) 마크를 앞에 두고 써줘")
 
+    def mod_bite(self):
+        """모드(fishbridge 1.1.0+)가 입질을 알려줄 수 있나. 되면 찌·자막 영역 없이 낚시 가능.
+        모드가 없으면 127.0.0.1 연결이 바로 거절돼서 금방 끝남."""
+        if not (self.bridge and self.bridge.alive):
+            self.bridge = bridge.try_connect()
+        if not self.bridge:
+            return False
+        try:
+            self.bridge.bite()
+            return True
+        except bridge.BridgeError:                      # 예전 모드(bite 없음) 또는 끊김
+            return False
+
     def drop_bridge(self):
         if self.bridge:
             self.bridge.close()
@@ -320,7 +336,8 @@ class Macro:
                     self.out("[주의] 마크 옵션에 '창이 뒤로 가면 일시정지'가 켜져 있어. 마크에서 F3+P 를 눌러 꺼줘 "
                              "(켜져 있으면 다른 창을 쓰는 순간 일시정지 메뉴가 떠서 낚시대를 못 던져)")
         else:
-            self.drop_bridge()
+            if not self.mod_bite():                     # 입질 알림이 되는 모드면 일반 모드에서도 연결 유지 (입력은 예전처럼 매크로가 함)
+                self.drop_bridge()
             self.close_screen()
             self.screen = Screen(c["monitor"])
             if self.hwnd and not winapi.is_foreground(self.hwnd):
@@ -784,6 +801,11 @@ class Macro:
         """입질 기다리기. both(기본) = 자막과 찌를 같이 보고 먼저 잡힌 쪽으로.
         both 인데 한쪽만 지정돼 있으면 지정된 쪽만 봄."""
         c = self.cfg
+        if self.mod_bite():
+            return self.wait_bite_mod()
+        need = self.missing_setup()
+        if need:                                        # 모드로 하다가 모드가 꺼졌는데 영역도 없음
+            self.stop_with("모드 연결이 끊겼어: " + need)
         mode = c["bite_mode"]
         if mode == "both":
             has_sub = bool(c["subtitle_roi"]) and self.subtitle_template() is not None
@@ -812,6 +834,37 @@ class Macro:
                                   f"마지막값[{bl.get('last', '-')}] "
                                   f"trace(가라앉음,물보라 / 최근 120프레임 6칸마다)={[(round(a, 2), round(b, 2)) for a, b in tr[-120:][::6]]}")
         return ok
+
+    def wait_bite_mod(self):
+        """모드가 알려주는 '물었음'(서버가 낚시찌에 보내는 값)으로 입질 판단. 화면을 안 봐서 영역 지정·밝기와 상관없음."""
+        c = self.cfg
+        self.state = "입질 기다리는 중 (모드)"
+        t0 = time.perf_counter()
+        deadline = t0 + c["bite_timeout_sec"]
+        seen = False
+        while time.perf_counter() < deadline:
+            self.check()
+            try:
+                b = self.bridge.bite()
+            except bridge.BridgeError as e:
+                self.out(f"[모드] 입질 정보를 못 받음 ({e}) -> 다시 던짐")
+                self.bridge = None
+                return False
+            waited = time.perf_counter() - t0
+            if b.get("biting"):
+                self.out(f"입질! (모드, {waited:.1f}초)")
+                self.logger.write("BITE", f"결과=입질 모드=mod 대기={waited:.2f}s")
+                return True
+            if b.get("bobber"):
+                seen = True
+            elif seen or waited > 3.0:                  # 찌가 사라짐(걸림·끊김) 또는 3초 지나도 안 던져짐
+                self.out("찌가 물에 없음 -> 다시 던짐")
+                self.logger.write("BITE", f"결과=실패 모드=mod 사유={'찌 사라짐' if seen else '찌 없음'} 대기={waited:.2f}s")
+                return False
+            time.sleep(0.02)
+        self.out("입질 시간초과 -> 다시 던짐")
+        self.logger.write("BITE", "결과=실패 모드=mod 사유=시간초과")
+        return False
 
     def _note_sub(self, s):
         """실패 판 분석용: 이번 대기 중 자막 점수 최고값."""

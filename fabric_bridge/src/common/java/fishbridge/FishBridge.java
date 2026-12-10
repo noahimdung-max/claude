@@ -13,12 +13,13 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
-import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
+import java.lang.reflect.Field;
+import net.minecraft.SharedConstants;
+import net.minecraft.world.entity.projectile.FishingHook;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import org.slf4j.Logger;
@@ -36,11 +37,14 @@ import org.slf4j.LoggerFactory;
  *   press e|esc|1..9     -> 인벤 열기 / 열린 화면 닫기(게임 화면이면 아무것도 안 함) / 핫바 칸 고르기
  *   inv N                -> 빈칸 수·36칸 빈칸 여부·들고 있는 칸·N번 칸(0=들고 있는 칸) 내구도
  *   state                -> 창이 앞인지, 열린 화면
+ *   bite                 -> 찌가 떠 있나·물고기가 물었나 (게임 틱마다 갱신, 바로 답함) [1.1.0+]
  *
  * 답은 한 줄 JSON: {"ok":true,...} 또는 {"ok":false,"err":"..."}
+ *
+ * 이 파일은 패브릭·포지·네오포지가 같이 씀 (로더마다 다른 건 시작·매 틱 호출·자동 일시정지 막기뿐, 각 로더 폴더에 있음).
  */
-public class FishBridge implements ClientModInitializer {
-	public static final int PORT = 47321;
+public class FishBridge {
+	public static final int PORT = Integer.getInteger("fishbridge.port", 47321);   // 개발용 시험만 다른 포트 (진짜 게임과 같이 켤 때)
 	public static final Logger LOG = LoggerFactory.getLogger("fishbridge");
 	private static final long SNEAK_HOLD_MS = 1500;
 
@@ -48,6 +52,7 @@ public class FishBridge implements ClientModInitializer {
 	private static volatile boolean sneakWant;
 	private static volatile long sneakUntil;
 	private static boolean sneakApplied;
+	private static volatile boolean bobberNow, bitingNow;
 	private static final java.util.concurrent.atomic.AtomicInteger CLIENTS = new java.util.concurrent.atomic.AtomicInteger();
 
 	/** 매크로가 연결돼 있나 (연결된 동안은 창이 뒤로 가도 일시정지 안 함). */
@@ -57,8 +62,21 @@ public class FishBridge implements ClientModInitializer {
 
 	private record Task(Function<Minecraft, String> work, CompletableFuture<String> result) {}
 
-	@Override
-	public void onInitializeClient() {
+	private static String loader = "?", modVer = "?";
+	private static Field bitingField;
+	private static String bitingErr;
+
+	/** 로더 쪽에서 게임 켤 때 한 번 부름. */
+	public static void start(String loaderName, String version) {
+		loader = loaderName;
+		modVer = version;
+		try {
+			bitingField = FishingHook.class.getDeclaredField("biting");   // 26.x 는 이름이 안 섞여서 세 로더 모두 같은 이름
+			bitingField.setAccessible(true);
+		} catch (Throwable e) {
+			bitingErr = e.getClass().getSimpleName() + ": " + e.getMessage();
+			LOG.error("[fishbridge] 입질 값을 못 읽음 -> 매크로는 화면으로 입질을 봄", e);
+		}
 		Thread t = new Thread(FishBridge::serve, "fishbridge-server");
 		t.setDaemon(true);
 		t.start();
@@ -67,6 +85,9 @@ public class FishBridge implements ClientModInitializer {
 	// ---------------- 게임 쪽 (매 틱, 게임 스레드) ----------------
 
 	public static void onTick(Minecraft mc) {
+		FishingHook hook = mc.player == null ? null : mc.player.fishing;
+		bobberNow = hook != null;
+		bitingNow = hook != null && bitingField != null && isBiting(hook);
 		Task task;
 		while ((task = TASKS.poll()) != null) {
 			try {
@@ -82,6 +103,14 @@ public class FishBridge implements ClientModInitializer {
 		if (want || sneakApplied) {
 			setSneak(mc, want);
 			sneakApplied = want;
+		}
+	}
+
+	private static boolean isBiting(FishingHook hook) {
+		try {
+			return bitingField.getBoolean(hook);
+		} catch (IllegalAccessException e) {
+			return false;
 		}
 	}
 
@@ -184,7 +213,7 @@ public class FishBridge implements ClientModInitializer {
 	// ---------------- 연결 쪽 (127.0.0.1 만) ----------------
 
 	private static void serve() {
-		try (ServerSocket server = new ServerSocket(PORT, 4, InetAddress.getLoopbackAddress())) {
+		try (ServerSocket server = new ServerSocket(PORT, 4, InetAddress.getByName("127.0.0.1"))) {
 			LOG.info("[fishbridge] 127.0.0.1:{} 에서 매크로 연결 기다리는 중", PORT);
 			while (true) {
 				Socket s = server.accept();
@@ -222,13 +251,12 @@ public class FishBridge implements ClientModInitializer {
 		String cmd = parts[0].toLowerCase();
 		String arg = parts.length > 1 ? parts[1].trim().toLowerCase() : "";
 		switch (cmd) {
-			case "ping": {
-				String mcv = FabricLoader.getInstance().getModContainer("minecraft")
-					.map(m -> m.getMetadata().getVersion().getFriendlyString()).orElse("?");
-				String ver = FabricLoader.getInstance().getModContainer("fishbridge")
-					.map(m -> m.getMetadata().getVersion().getFriendlyString()).orElse("?");
-				return ok("\"mod\":\"fishbridge\",\"ver\":" + q(ver) + ",\"mc\":" + q(mcv));
-			}
+			case "ping":
+				return ok("\"mod\":\"fishbridge\",\"ver\":" + q(modVer) + ",\"mc\":" + q(SharedConstants.getCurrentVersion().name())
+					+ ",\"loader\":" + q(loader));
+			case "bite":                                     // 매크로가 자주 물어봄: 게임 스레드를 안 기다리게 틱마다 적어 둔 값으로 답
+				if (bitingField == null) return err("입질 값을 못 읽음 (" + bitingErr + ")");
+				return ok("\"bobber\":" + bobberNow + ",\"biting\":" + bitingNow);
 			case "sneak":
 				if ("1".equals(arg)) {
 					sneakUntil = System.currentTimeMillis() + SNEAK_HOLD_MS;

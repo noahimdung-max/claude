@@ -19,6 +19,7 @@ class FakeMod(socketserver.ThreadingTCPServer):
         self.got = []
         self.sneaking = False
         self.bites = None                    # None = 예전 모드(bite 모름), 아니면 [(찌 있음, 물었음), ...] 차례로 (마지막 값 유지)
+        self.hook = None                     # True/False 면 진짜 게임처럼: use 마다 찌가 던져졌다 감겼다 함
         super().__init__(("127.0.0.1", 0), Handler)
         self.port = self.server_address[1]
         threading.Thread(target=self.serve_forever, daemon=True).start()
@@ -37,6 +38,11 @@ class Handler(socketserver.StreamRequestHandler):
                 ans = {"ok": True}
             elif line.startswith("inv"):
                 ans = {"ok": True, "empty": 30, "map": [True] * 30 + [False] * 6, "sel": 1, "dur": [53, 64]}
+            elif line == "use" and srv.hook is not None:
+                srv.hook = not srv.hook
+                ans = {"ok": True}
+            elif line == "bite" and srv.hook is not None:
+                ans = {"ok": True, "bobber": srv.hook, "biting": False}
             elif line == "bite":
                 if srv.bites is None:
                     ans = {"ok": False, "err": "모르는 명령: bite"}
@@ -132,6 +138,25 @@ class UsesMod(unittest.TestCase):
         m, srv = bridged_macro(bites=[(True, False)] * 3 + [(False, False)], bobber_roi=None)
         self.assertFalse(m.wait_bite())
         self.assertTrue(any("찌가 물에 없음" in s for s in m.said))
+        m.bridge.close()
+
+    def test_cycle_keeps_cast_and_reel_in_step(self):
+        """멈출 때 찌가 물에 남아 있으면, 다시 시작해서 '던지기'를 누르는 순간 감겨 버려서
+        던지기·감기가 계속 엇갈렸음 (v1.12.0 실제 로그: 1초마다 '찌가 물에 없음' 5번 -> 정지)."""
+        m, srv = bridged_macro(bites=[], bobber_roi=None, bite_timeout_sec=0.4, recast_delay_sec=0)
+        srv.hook = True                                       # 지난번에 던진 찌가 아직 물에 있음
+        m.bg_upkeep = m.recover = m.watch_fps = lambda: None
+        m.durability_ok = lambda: True
+        m.inv_due = False
+        m.cycle()                                             # 안 던지고 기다림 -> 시간초과 -> 감기
+        self.assertTrue(any("이미 물에" in t for t in m.said))
+        self.assertEqual(srv.got.count("use"), 1)
+        self.assertFalse(srv.hook)
+        srv.hook = None                                       # 던졌는데 찌가 사라짐(끊김) -> 감기 누르면 다시 던져짐
+        srv.bites = [(False, False)] * 2 + [(True, False)] * 3 + [(False, False)]
+        srv.hook = None
+        m.cycle()
+        self.assertEqual(srv.got.count("use"), 2)             # 던지기 한 번만 (없는 찌를 '회수'하지 않음)
         m.bridge.close()
 
     def test_old_mod_still_needs_regions(self):

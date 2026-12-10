@@ -282,6 +282,15 @@ class Macro:
         except bridge.BridgeError:                      # 예전 모드(bite 없음) 또는 끊김
             return False
 
+    def bobber_out(self):
+        """모드로 본 찌가 물에 떠 있나: True/False, 모드가 없으면 None (모름)."""
+        if not (self.bridge and self.bridge.alive):
+            return None
+        try:
+            return bool(self.bridge.bite().get("bobber"))
+        except bridge.BridgeError:
+            return None
+
     def drop_bridge(self):
         if self.bridge:
             self.bridge.close()
@@ -1812,15 +1821,19 @@ class Macro:
         self.bg_guard()
         if self.cfg["bite_mode"] in ("bobber", "both") and self.cfg["bobber_roi"]:
             self.snapshot_pre_masks()
-        self.right_click()               # 던지기
-        self.stats["casts"] += 1
-        self.record(casts=1)
+        if self.bobber_out():            # 멈출 때 찌가 물에 남아 있었음 -> 또 누르면 감겨 버림 (던지기·감기가 엇갈림)
+            self.out("찌가 이미 물에 떠 있어서 그대로 기다림")
+        else:
+            self.right_click()           # 던지기
+            self.stats["casts"] += 1
+            self.record(casts=1)
         caught_before = self.stats["caught"]
         if self.wait_bite():
             self.right_click()           # 낚기
             self.minigame()
         else:
-            self.right_click()           # 회수
+            if self.bobber_out() is not False:   # 찌가 없는데 누르면 오히려 던져짐 (모드가 없으면 예전처럼 누름)
+                self.right_click()       # 회수
         if self.stats["caught"] == caught_before:
             self.fails += 1
             if self.fails >= 2:

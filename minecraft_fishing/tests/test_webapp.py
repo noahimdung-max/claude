@@ -54,6 +54,25 @@ class App(unittest.TestCase):
         self.assertEqual(a.snapshot()["anim"], "caught")
         json.dumps(a.rod_data(), ensure_ascii=False)
 
+    def test_size_button_resizes_without_waiting(self):
+        calls, sent = [], []
+        handle = types.SimpleNamespace(ToInt64=lambda: 1234)
+        self.app.window = types.SimpleNamespace(native=types.SimpleNamespace(Handle=handle), resize=lambda w, h: calls.append((w, h)))
+        old = webapp.winapi.resize_async
+        try:
+            webapp.winapi.resize_async = lambda hwnd, w, h: sent.append((hwnd, w, h)) or True
+            self.app.set_size("small")
+            self.assertEqual(sent[0][0], 1234)
+            self.assertEqual(calls, [])                           # 기다리는 pywebview resize 는 안 씀
+            webapp.winapi.resize_async = lambda hwnd, w, h: False # 요청 실패 -> 예전 방식으로
+            self.app.set_size("large")
+            self.assertEqual(len(calls), 1)
+            self.app.window.native = None                         # 창 핸들 없음 -> 예전 방식으로
+            self.app.set_size("mid")
+            self.assertEqual(len(calls), 2)
+        finally:
+            webapp.winapi.resize_async = old
+
     def test_public_cfg_and_status_are_json(self):
         json.dumps(self.app.public_cfg(), ensure_ascii=False)
         st = self.app.status()

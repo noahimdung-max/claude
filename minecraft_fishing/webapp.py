@@ -692,14 +692,14 @@ class WebApp:
         if not self.mini:
             try:
                 prev = (w.width, w.height)
-                w.resize(*self.fit(1340, 940))
+                self.resize_window(*self.fit(1340, 940))
             except Exception:
                 prev = None
         try:
             self.do_set(item, img)
         finally:
             if prev:
-                w.resize(*prev)
+                self.resize_window(*prev)
 
     def sync_window(self):
         """지정 전에: 마크 창이 예전과 다르면 이미 지정한 위치들을 지금 창에 맞춰 둠."""
@@ -966,13 +966,22 @@ class WebApp:
         if not self.mini:
             self.window.on_top = on
 
+    def resize_window(self, w, h):
+        """pywebview 의 resize 는 UI 스레드가 SetWindowPos 를 끝낼 때까지 기다려서, UI 가 바쁘면 같이 멈출 수 있음 -> 요청만 넣고 돌아옴."""
+        try:
+            if winapi.resize_async(int(self.window.native.Handle.ToInt64()), w, h):
+                return
+        except Exception:
+            pass
+        self.window.resize(w, h)
+
     def set_size(self, preset):
         if preset not in SIZES:
             return
         self.cfg["win_preset"] = preset
         save_config(self.cfg)
         if not self.mini:
-            self.window.resize(*self.fit(*SIZES[preset]))
+            self.resize_window(*self.fit(*SIZES[preset]))
 
     def set_mini(self, on):
         if on == self.mini:
@@ -983,13 +992,13 @@ class WebApp:
             self.mini = True
             self.push("mini", True)
             w.on_top = True
-            w.resize(*MINI_SIZE)
+            self.resize_window(*MINI_SIZE)
         else:
             self.mini = False
             self.push("mini", False)
             w.on_top = bool(self.cfg.get("topmost"))
             c = self.cfg
-            w.resize(*self.fit(c.get("win_w") or SIZES[c["win_preset"]][0], c.get("win_h") or SIZES[c["win_preset"]][1]))
+            self.resize_window(*self.fit(c.get("win_w") or SIZES[c["win_preset"]][0], c.get("win_h") or SIZES[c["win_preset"]][1]))
 
     def remember_geometry(self):
         """창 크기·위치 기억 (미니 모드일 땐 큰 창 값은 안 바꿈)."""

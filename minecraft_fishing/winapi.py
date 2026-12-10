@@ -38,6 +38,8 @@ if IS_WIN:
     _sig(user32, "ClientToScreen", wintypes.BOOL, H, ctypes.POINTER(wintypes.POINT))
     _sig(user32, "GetDC", HDC, H)
     _sig(user32, "ReleaseDC", ctypes.c_int, H, HDC)
+    _sig(user32, "SetWindowPos", wintypes.BOOL, H, H, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT)
+    _sig(user32, "GetDpiForWindow", wintypes.UINT, H)
     _sig(user32, "PrintWindow", wintypes.BOOL, H, HDC, wintypes.UINT)
     _sig(user32, "PostMessageW", wintypes.BOOL, H, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
     _sig(user32, "GetWindowThreadProcessId", wintypes.DWORD, H, ctypes.POINTER(wintypes.DWORD))
@@ -669,3 +671,12 @@ class KeyPoller:
 
 if IS_WIN:
     _sig(user32, "GetAsyncKeyState", ctypes.c_short, ctypes.c_int)
+
+
+def resize_async(hwnd, w, h):
+    """창 크기 변경을 요청만 하고 바로 돌아옴 (SWP_ASYNCWINDOWPOS). w, h 는 96DPI 기준. 요청이 들어가면 True."""
+    if not IS_WIN or not hwnd:
+        return False
+    s = (user32.GetDpiForWindow(hwnd) or 96) / 96
+    # SWP_ASYNCWINDOWPOS | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE
+    return bool(user32.SetWindowPos(hwnd, None, 0, 0, round(w * s), round(h * s), 0x4000 | 0x0002 | 0x0004 | 0x0010))
